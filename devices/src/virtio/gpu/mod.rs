@@ -10,6 +10,7 @@ mod virtio_gpu;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ffi::CStr;
 use std::io::Read;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -357,6 +358,26 @@ where
             if signal {
                 fence_handler_resources.ctrl_queue.signal_used();
             }
+        }
+    })
+}
+
+fn create_debug_handler() -> RutabagaDebugHandler {
+    RutabagaDebugHandler::new(|debug_info: RutabagaDebug| {
+        let message = if debug_info.message.is_null() {
+            "<null gfxstream log message>"
+        } else {
+            // gfxstream owns the string and keeps it valid for the duration of the callback.
+            unsafe { CStr::from_ptr(debug_info.message) }
+                .to_str()
+                .unwrap_or("<invalid utf-8 gfxstream log>")
+        };
+
+        match debug_info.debug_type {
+            RUTABAGA_DEBUG_ERROR => error!("gfxstream: {}", message),
+            RUTABAGA_DEBUG_WARNING => warn!("gfxstream: {}", message),
+            RUTABAGA_DEBUG_INFO => info!("gfxstream: {}", message),
+            _ => debug!("gfxstream: {}", message),
         }
     })
 }
@@ -1482,6 +1503,7 @@ impl Gpu {
             .set_display_width(display_width)
             .set_display_height(display_height)
             .set_rutabaga_channels(rutabaga_channels_opt)
+            .set_debug_handler(Some(create_debug_handler()))
             .set_use_egl(gpu_parameters.renderer_use_egl)
             .set_use_gles(gpu_parameters.renderer_use_gles)
             .set_use_glx(gpu_parameters.renderer_use_glx)
